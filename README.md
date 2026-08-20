@@ -33,7 +33,7 @@ Three.js is vendored in `vendor/`.
 | Z | Undo |
 | N | New game (press twice) |
 | M | Mute |
-| Touch | Swipe to slide, two-finger drag to orbit, ▲▼ buttons for up / down |
+| Touch | Swipe along a cube edge to slide that way; straight up / down slides the cube vertically (▲▼ buttons too); two-finger drag to orbit |
 | Tilt (opt-in) | Lean the phone to peek around the cube, capped at 12° |
 
 Moves are camera-relative: press A and tiles go screen-left no matter how the cube is turned.

@@ -2,6 +2,7 @@ import { Game, DIRECTIONS, WIN_VALUE, CELLS } from './engine.js';
 import { SceneView } from './render.js';
 import { Sound } from './audio.js';
 import { TiltControl } from './tilt.js';
+import { pickSwipe } from './swipe.js';
 
 const LS = {
   state: 'cubed2048.state',
@@ -425,11 +426,11 @@ el.stage.addEventListener('pointerup', (e) => {
   swipe = null;
   const dist = Math.hypot(dx, dy);
   if (dist < 26 || dt > 700) return;
-  const cam = view.cameraDirections();
-  const dir = Math.abs(dx) > Math.abs(dy)
-    ? (dx > 0 ? cam.right : cam.left)
-    : (dy > 0 ? cam.down : cam.up);
-  doMove(dir);
+  // match the swipe against where each slide direction actually points on
+  // screen, so swiping along a lattice edge does what it looks like and
+  // straight up / down reaches the vertical axis
+  const dir = pickSwipe(dx, dy, view.swipeCandidates());
+  if (dir) doMove(dir);
 });
 el.stage.addEventListener('pointercancel', (e) => {
   activeTouches.delete(e.pointerId);

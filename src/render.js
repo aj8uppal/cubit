@@ -584,8 +584,28 @@ export class SceneView {
 
   // ---------- camera-relative input mapping ----------
 
+  // The six world directions with their current screen-pixel projections,
+  // for swipe matching (see src/swipe.js). Uses the live camera: a swipe
+  // aims along what the player sees, gyro lean included.
+  swipeCandidates() {
+    const w = this.container.clientWidth / 2;
+    const h = this.container.clientHeight / 2;
+    const out = [];
+    const a = this._va.copy(this.controls.target).project(this.camera);
+    for (const axis of [0, 1, 2]) {
+      for (const sign of [1, -1]) {
+        const b = this._vb.copy(this.controls.target);
+        b.setComponent(axis, b.getComponent(axis) + sign);
+        b.project(this.camera);
+        // pointer space: y grows downward
+        out.push({ axis, sign, x: (b.x - a.x) * w, y: -(b.y - a.y) * h });
+      }
+    }
+    return out;
+  }
+
   // Returns {up, down, left, right} as {axis, sign} in world space, snapped to axes.
-  // Reads the untilted camera so gyro lean can never flip what a swipe means.
+  // Reads the untilted camera so gyro lean can never flip what a key means.
   cameraDirections() {
     const fwd = new THREE.Vector3();
     if (this._untilted) fwd.copy(this.controls.target).sub(this._untilted);
