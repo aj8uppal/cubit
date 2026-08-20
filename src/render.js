@@ -154,6 +154,19 @@ export class SceneView {
     this.controls.autoRotateSpeed = 0.65;
     this.controls.addEventListener('start', () => this.markActive());
 
+    // OrbitControls also calls update() synchronously from its own wheel and
+    // touch handlers, not just from our frame loop. Route every call through
+    // the untilt/retilt sandwich so the controls never see the gyro lean,
+    // whoever calls them.
+    const rawUpdate = this.controls.update.bind(this.controls);
+    this.controls.update = (...args) => {
+      if (this._untilted) this.camera.position.copy(this._untilted);
+      const changed = rawUpdate(...args);
+      (this._untilted ??= new THREE.Vector3()).copy(this.camera.position);
+      this._applyTilt();
+      return changed;
+    };
+
     this.glowTex = makeGlowTexture();
     this.board = new THREE.Group();
     this.scene.add(this.board);
@@ -549,19 +562,16 @@ export class SceneView {
 
   // ---------- gyro tilt-peek ----------
 
-  // Target lean in radians. Applied after OrbitControls each frame and undone
-  // before its next update, so the controls (and the swipe mapping derived
-  // from them) never see it: tilt is a view garnish, not camera state.
+  // Target lean in radians. Applied on top of every OrbitControls update and
+  // undone before the next one, so the controls (and the swipe mapping
+  // derived from them) never see it: tilt is a view garnish, not camera state.
   setTiltOffset(yaw, pitch) {
     this._tiltTarget.yaw = yaw;
     this._tiltTarget.pitch = pitch;
   }
 
-  _applyTilt(dt) {
+  _applyTilt() {
     const t = this._tilt;
-    const ease = Math.min(1, dt * 7);
-    t.yaw += (this._tiltTarget.yaw - t.yaw) * ease;
-    t.pitch += (this._tiltTarget.pitch - t.pitch) * ease;
     if (Math.abs(t.yaw) < 1e-4 && Math.abs(t.pitch) < 1e-4) return;
     const off = this._va.copy(this.camera.position).sub(this.controls.target);
     off.applyAxisAngle(Y_UP, t.yaw);
@@ -689,12 +699,11 @@ export class SceneView {
     // attract mode after 10s idle
     if (!REDUCED_MOTION && now - this._lastInteract > 10000) this.controls.autoRotate = true;
 
-    // hand the controls back the camera they left last frame, then re-apply
-    // the lean on top of whatever they did with it
-    if (this._untilted) this.camera.position.copy(this._untilted);
+    // ease the lean here; the wrapped controls.update applies it
+    const ease = Math.min(1, dt * 7);
+    this._tilt.yaw += (this._tiltTarget.yaw - this._tilt.yaw) * ease;
+    this._tilt.pitch += (this._tiltTarget.pitch - this._tilt.pitch) * ease;
     this.controls.update();
-    (this._untilted ??= new THREE.Vector3()).copy(this.camera.position);
-    this._applyTilt(dt);
     this.renderer.render(this.scene, this.camera);
   }
 

@@ -9,30 +9,46 @@ export const DRIFT = 0.004;
 
 const DEG = Math.PI / 180;
 const clampDeg = (v) => Math.max(-MAX_TILT_DEG, Math.min(MAX_TILT_DEG, v));
+const wrap180 = (d) => (((d + 180) % 360) + 360) % 360 - 180;
 
-// beta/gamma are device-frame; the screen rotates inside that frame, so the
-// mapping to view yaw/pitch depends on the current orientation angle.
-// Returns radians. Positive yaw peeks around the right side of the cube,
-// positive pitch peeks over the top.
-export function mapTilt(beta, gamma, base, screenAngle = 0) {
-  const db = beta - base.beta;
-  const dg = gamma - base.gamma;
-  const a = ((Math.round(screenAngle) % 360) + 360) % 360;
-  let dYaw;
-  let dPitch;
-  if (a === 90) { dYaw = db; dPitch = -dg; }
-  else if (a === 270) { dYaw = -db; dPitch = dg; }
-  else if (a === 180) { dYaw = -dg; dPitch = -db; }
-  else { dYaw = dg; dPitch = db; }
-  // tilting the top of the phone away reads as looking down onto the cube;
-  // + 0 folds -0 into 0 so callers can compare exactly
+// The device reports Z-X'-Y'' Euler angles, and that parametrization is
+// singular near the upright hold: tiny physical motions can re-express as
+// huge beta/gamma jumps. Gravity in the device frame is continuous where the
+// Euler pair is not, so all tilt math goes through it. Rotating its x/y into
+// the screen frame folds the four screen orientations into one code path.
+// Returns degrees: yawDeg leans right, pitchDeg is screen-top-away elevation.
+export function leanOf(betaDeg, gammaDeg, screenAngle = 0) {
+  const b = betaDeg * DEG;
+  const g = gammaDeg * DEG;
+  const x = Math.sin(g) * Math.cos(b);
+  const y = -Math.sin(b);
+  const z = -Math.cos(g) * Math.cos(b);
+  const t = -screenAngle * DEG;
+  const sx = x * Math.cos(t) + y * Math.sin(t);
+  const sy = -x * Math.sin(t) + y * Math.cos(t);
+  return {
+    yawDeg: Math.asin(Math.max(-1, Math.min(1, sx))) / DEG,
+    pitchDeg: Math.atan2(-sy, -z) / DEG,
+  };
+}
+
+// Offsets from baseline, clamped, in radians. Positive yaw peeks around the
+// right side of the cube; tilting the screen top away peeks over it.
+// + 0 folds -0 into 0 so callers can compare exactly.
+export function tiltFromLean(lean, base) {
+  const dYaw = lean.yawDeg - base.yaw;
+  const dPitch = wrap180(lean.pitchDeg - base.pitch);
   return { yaw: clampDeg(dYaw) * DEG + 0, pitch: clampDeg(-dPitch) * DEG + 0 };
 }
 
-export function driftBaseline(base, beta, gamma, k = DRIFT) {
+export function mapTilt(beta, gamma, base, screenAngle = 0) {
+  return tiltFromLean(leanOf(beta, gamma, screenAngle), base);
+}
+
+export function driftBaseline(base, lean, k = DRIFT) {
   return {
-    beta: base.beta + (beta - base.beta) * k,
-    gamma: base.gamma + (gamma - base.gamma) * k,
+    yaw: base.yaw + (lean.yawDeg - base.yaw) * k,
+    pitch: wrap180(base.pitch + wrap180(lean.pitchDeg - base.pitch) * k),
   };
 }
 
@@ -41,6 +57,7 @@ export class TiltControl {
     this.onTilt = onTilt;
     this.enabled = false;
     this._base = null;
+    this._angle = null;
     this._handler = (e) => this._onEvent(e);
   }
 
@@ -85,9 +102,15 @@ export class TiltControl {
     // desktop browsers fire one all-null event on attach
     if (e.beta == null || e.gamma == null) return;
     const angle = screen.orientation?.angle ?? window.orientation ?? 0;
-    if (!this._base) this._base = { beta: e.beta, gamma: e.gamma };
-    else this._base = driftBaseline(this._base, e.beta, e.gamma);
-    const { yaw, pitch } = mapTilt(e.beta, e.gamma, this._base, angle);
+    // rotating the screen redefines the lean axes; start a fresh baseline
+    if (angle !== this._angle) {
+      this._angle = angle;
+      this._base = null;
+    }
+    const lean = leanOf(e.beta, e.gamma, angle);
+    if (!this._base) this._base = { yaw: lean.yawDeg, pitch: lean.pitchDeg };
+    else this._base = driftBaseline(this._base, lean);
+    const { yaw, pitch } = tiltFromLean(lean, this._base);
     this.onTilt(yaw, pitch);
   }
 }
