@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>CUBIT · 2048, cubed</title>
+  <meta name="description" content="CUBIT: 2048, cubed. Slide and merge tiles inside a 3x3x3 cube across six directions. Reach 2048.">
+  <meta property="og:title" content="CUBIT">
+  <meta property="og:description" content="2048, cubed. Slide and merge tiles inside a 3x3x3 cube. Can you build the 2048 tile in three dimensions?">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧊</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="bg" aria-hidden="true"></div>
+
+  <main id="app">
+    <div id="stage" aria-label="3D game board"></div>
+
+    <header id="hud">
+      <div class="brand">
+        <h1>CUBIT</h1>
+        <p class="tag">2048, CUBED</p>
+      </div>
+      <div class="hud-right">
+        <div class="scores">
+          <div class="card">
+            <span class="label">Score</span>
+            <span class="value" id="score">0</span>
+          </div>
+          <div class="card">
+            <span class="label">Best</span>
+            <span class="value" id="best">0</span>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-new" class="btn" title="New game (N)">New</button>
+          <button id="btn-undo" class="btn" title="Undo (Z)" disabled>Undo</button>
+          <button id="btn-sound" class="btn icon" title="Sound on/off (M)" aria-label="Toggle sound">
+            <svg viewBox="0 0 24 24" class="ic ic-sound-on"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
+            <svg viewBox="0 0 24 24" class="ic ic-sound-off"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16.5 9.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
+          <button id="btn-help" class="btn icon" title="How to play (H)" aria-label="How to play">?</button>
+        </div>
+      </div>
+    </header>
+
+    <div id="lift">
+      <button id="btn-up" class="btn lift-btn" title="Slide tiles up (E)" aria-label="Slide up">▲</button>
+      <button id="btn-down" class="btn lift-btn" title="Slide tiles down (Q)" aria-label="Slide down">▼</button>
+    </div>
+
+    <footer id="hint">
+      <span class="hint-desktop"><b>WASD</b> slide &nbsp;·&nbsp; <b>E</b> up · <b>Q</b> down &nbsp;·&nbsp; drag to orbit &nbsp;·&nbsp; hold <b>Space</b> to peek inside</span>
+      <span class="hint-touch">Swipe to slide &nbsp;·&nbsp; ▲▼ buttons for up / down &nbsp;·&nbsp; two-finger drag to orbit</span>
+    </footer>
+
+    <div id="overlay" class="overlay hidden" role="dialog" aria-modal="true">
+      <div class="panel">
+        <h2 id="overlay-title"></h2>
+        <p id="overlay-sub"></p>
+        <div class="overlay-stats" id="overlay-stats"></div>
+        <div class="panel-actions" id="overlay-actions"></div>
+      </div>
+    </div>
+
+    <div id="help" class="overlay hidden" role="dialog" aria-modal="true">
+      <div class="panel help-panel">
+        <h2>How to play</h2>
+        <p class="help-lede">It's 2048, but the board is a <b>3×3×3 cube</b>. Slide every tile along one of <b>six</b> directions. Equal tiles merge. Build the <b>2048</b> tile.</p>
+        <div class="help-grid">
+          <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>slide in the horizontal plane, relative to your view (arrow keys work too)</span></div>
+          <div><kbd>E</kbd><kbd>Q</kbd><span>slide the whole cube up / down</span></div>
+          <div class="help-note"><span>The floating keys around the cube always point where each key will slide, even as you rotate.</span></div>
+          <div><kbd>Space</kbd><span>hold to spread the layers apart and peek inside</span></div>
+          <div><kbd>Z</kbd><span>undo</span> &nbsp;<kbd>N</kbd><span>new game</span> &nbsp;<kbd>M</kbd><span>mute</span></div>
+          <div><kbd>Drag</kbd><span>orbit the cube · scroll to zoom (touch: swipe to slide, two-finger drag to orbit)</span></div>
+        </div>
+        <p class="help-tip">Tip: merges only happen along the direction you slide. Corners are your friends: park your biggest tile in one and build chains toward it.</p>
+        <div class="panel-actions"><button class="btn primary" id="btn-help-close">Let's go</button></div>
+      </div>
+    </div>
+
+    <div id="toast" aria-live="polite"></div>
+  </main>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
