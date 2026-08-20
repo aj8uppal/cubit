@@ -180,6 +180,13 @@ html, body {
 .btn.icon.muted .ic-sound-on { display: none; }
 .btn.icon.muted .ic-sound-off { display: block; }
 
+.btn.gone { display: none; }
+.btn.icon.active {
+  color: var(--accent-a);
+  border-color: rgba(103, 232, 249, 0.55);
+  background: rgba(103, 232, 249, 0.12);
+}
+
 .btn.primary {
   background: linear-gradient(135deg, rgba(103, 232, 249, 0.9), rgba(167, 139, 250, 0.9));
   border-color: transparent;
@@ -230,9 +237,11 @@ html, body {
 #hint b { color: var(--ink); font-weight: 700; }
 #hint.faded { opacity: 0; pointer-events: none; }
 .hint-touch { display: none; }
+.help-touch { display: none; }
 @media (pointer: coarse) {
   .hint-desktop { display: none; }
   .hint-touch { display: inline; }
+  .help-touch { display: block; }
 }
 
 /* ---------- overlays ---------- */

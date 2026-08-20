@@ -50,6 +50,9 @@
             <svg viewBox="0 0 24 24" class="ic ic-sound-on"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
             <svg viewBox="0 0 24 24" class="ic ic-sound-off"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16.5 9.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
           </button>
+          <button id="btn-tilt" class="btn icon gone" title="Tilt to peek (gyro)" aria-label="Toggle tilt to peek" aria-pressed="false">
+            <svg viewBox="0 0 24 24" class="ic"><rect x="8.5" y="4.5" width="9" height="15" rx="2" transform="rotate(10 13 12)" stroke="currentColor" stroke-width="1.7" fill="none"/><path d="M4.6 8.6a8.6 8.6 0 0 1 0 6.8" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round"/></svg>
+          </button>
           <button id="btn-help" class="btn icon" title="How to play (H)" aria-label="How to play">?</button>
         </div>
       </div>
@@ -62,7 +65,7 @@
 
     <footer id="hint">
       <span class="hint-desktop"><b>WASD</b> slide &nbsp;·&nbsp; <b>E</b> up · <b>Q</b> down &nbsp;·&nbsp; drag to orbit &nbsp;·&nbsp; hold <b>Space</b> to peek inside</span>
-      <span class="hint-touch">Swipe to slide &nbsp;·&nbsp; ▲▼ buttons for up / down &nbsp;·&nbsp; two-finger drag to orbit</span>
+      <span class="hint-touch">Swipe to slide &nbsp;·&nbsp; ▲▼ buttons for up / down &nbsp;·&nbsp; two-finger drag to orbit &nbsp;·&nbsp; tilt to peek</span>
     </footer>
 
     <div id="overlay" class="overlay hidden" role="dialog" aria-modal="true">
@@ -85,6 +88,7 @@
           <div><kbd>Space</kbd><span>hold to spread the layers apart and peek inside</span></div>
           <div><kbd>Z</kbd><span>undo</span> &nbsp;<kbd>N</kbd><span>new game</span> &nbsp;<kbd>M</kbd><span>mute</span></div>
           <div><kbd>Drag</kbd><span>orbit the cube · scroll to zoom (touch: swipe to slide, two-finger drag to orbit)</span></div>
+          <div class="help-note help-touch"><span>On a phone, the tilt button lets you lean the phone to peek around the cube. Swipes keep their meaning while you lean.</span></div>
         </div>
         <p class="help-tip">Tip: merges only happen along the direction you slide. Corners are your friends: park your biggest tile in one and build chains toward it.</p>
         <div class="panel-actions"><button class="btn primary" id="btn-help-close">Let's go</button></div>

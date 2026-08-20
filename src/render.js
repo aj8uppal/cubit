@@ -35,6 +35,8 @@ function paletteFor(value) {
   return PALETTE[value] || PALETTE[4096];
 }
 
+const Y_UP = new THREE.Vector3(0, 1, 0);
+
 const easeOutCubic = (k) => 1 - Math.pow(1 - k, 3);
 const easeOutBack = (k) => {
   const s = 1.9;
@@ -545,12 +547,39 @@ export class SceneView {
     });
   }
 
+  // ---------- gyro tilt-peek ----------
+
+  // Target lean in radians. Applied after OrbitControls each frame and undone
+  // before its next update, so the controls (and the swipe mapping derived
+  // from them) never see it: tilt is a view garnish, not camera state.
+  setTiltOffset(yaw, pitch) {
+    this._tiltTarget.yaw = yaw;
+    this._tiltTarget.pitch = pitch;
+  }
+
+  _applyTilt(dt) {
+    const t = this._tilt;
+    const ease = Math.min(1, dt * 7);
+    t.yaw += (this._tiltTarget.yaw - t.yaw) * ease;
+    t.pitch += (this._tiltTarget.pitch - t.pitch) * ease;
+    if (Math.abs(t.yaw) < 1e-4 && Math.abs(t.pitch) < 1e-4) return;
+    const off = this._va.copy(this.camera.position).sub(this.controls.target);
+    off.applyAxisAngle(Y_UP, t.yaw);
+    // cross(off, up): positive pitch raises the camera over the cube
+    const right = this._vb.crossVectors(off, Y_UP).normalize();
+    off.applyAxisAngle(right, t.pitch);
+    this.camera.position.copy(this.controls.target).add(off);
+    this.camera.lookAt(this.controls.target);
+  }
+
   // ---------- camera-relative input mapping ----------
 
   // Returns {up, down, left, right} as {axis, sign} in world space, snapped to axes.
+  // Reads the untilted camera so gyro lean can never flip what a swipe means.
   cameraDirections() {
     const fwd = new THREE.Vector3();
-    this.camera.getWorldDirection(fwd);
+    if (this._untilted) fwd.copy(this.controls.target).sub(this._untilted);
+    else this.camera.getWorldDirection(fwd);
     fwd.y = 0;
     if (fwd.lengthSq() < 1e-8) fwd.set(0, 0, -1);
     fwd.normalize();
@@ -660,7 +689,12 @@ export class SceneView {
     // attract mode after 10s idle
     if (!REDUCED_MOTION && now - this._lastInteract > 10000) this.controls.autoRotate = true;
 
+    // hand the controls back the camera they left last frame, then re-apply
+    // the lean on top of whatever they did with it
+    if (this._untilted) this.camera.position.copy(this._untilted);
     this.controls.update();
+    (this._untilted ??= new THREE.Vector3()).copy(this.camera.position);
+    this._applyTilt(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -733,4 +767,7 @@ export class SceneView {
   _vc = new THREE.Vector3();
   _occList = [];
   _occluders = new Set();
+  _tilt = { yaw: 0, pitch: 0 };
+  _tiltTarget = { yaw: 0, pitch: 0 };
+  _untilted = null;
 }

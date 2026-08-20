@@ -1,12 +1,14 @@
 import { Game, DIRECTIONS, WIN_VALUE, CELLS } from './engine.js';
 import { SceneView } from './render.js';
 import { Sound } from './audio.js';
+import { TiltControl } from './tilt.js';
 
 const LS = {
   state: 'cubed2048.state',
   best: 'cubed2048.best',
   muted: 'cubed2048.muted',
   seen: 'cubed2048.helpSeen',
+  tilt: 'cubed2048.tilt',
 };
 
 // localStorage can throw in sandboxed iframes and private modes
@@ -20,7 +22,7 @@ const $ = (id) => document.getElementById(id);
 const el = {
   stage: $('stage'), score: $('score'), best: $('best'),
   btnNew: $('btn-new'), btnUndo: $('btn-undo'), btnSound: $('btn-sound'), btnHelp: $('btn-help'),
-  btnUp: $('btn-up'), btnDown: $('btn-down'),
+  btnUp: $('btn-up'), btnDown: $('btn-down'), btnTilt: $('btn-tilt'),
   hint: $('hint'), overlay: $('overlay'), help: $('help'), toast: $('toast'),
   overlayTitle: $('overlay-title'), overlaySub: $('overlay-sub'),
   overlayStats: $('overlay-stats'), overlayActions: $('overlay-actions'),
@@ -313,6 +315,43 @@ function toggleMute() {
 function toggleHelp(force) {
   const show = force !== undefined ? force : el.help.classList.contains('hidden');
   el.help.classList.toggle('hidden', !show);
+}
+
+// ---------- gyro tilt-peek ----------
+
+const tilt = new TiltControl((yaw, pitch) => view.setTiltOffset(yaw, pitch));
+
+function setTiltUI(on) {
+  el.btnTilt.classList.toggle('active', on);
+  el.btnTilt.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
+async function toggleTilt() {
+  if (tilt.enabled) {
+    tilt.disable();
+    setTiltUI(false);
+    store.set(LS.tilt, '0');
+    return;
+  }
+  const ok = await tilt.enable();
+  if (!ok) {
+    toast('Motion access was denied');
+    return;
+  }
+  setTiltUI(true);
+  store.set(LS.tilt, '1');
+  toast('Tilt to peek — it recenters to how you hold the phone');
+}
+
+const touchDevice = window.matchMedia?.('(pointer: coarse)').matches;
+if (touchDevice && TiltControl.supported()) {
+  el.btnTilt.classList.remove('gone');
+  el.btnTilt.addEventListener('click', () => { sound.ensure(); toggleTilt(); });
+  // iOS needs a tap for its permission prompt, so only resume silently
+  // where enabling is allowed to happen without one
+  if (store.get(LS.tilt) === '1' && !TiltControl.needsPermission()) {
+    tilt.enable().then((ok) => setTiltUI(ok));
+  }
 }
 
 window.addEventListener('keydown', (e) => {
