@@ -9,7 +9,11 @@
 // motion the player cannot see, so alignment is softened by projected length:
 // ties between two directions that project the same way on screen (screen-up
 // can be both "up" and "away") break toward the one that is more visible.
-export const LEN_WEIGHT = 0.3;
+export const LEN_WEIGHT = 0.15;
+// Alignment is raised to this power before the length weight applies, so a
+// swipe aimed exactly along a visible direction beats a longer axis even ten
+// degrees away: length decides near-parallel cases, never well-aimed ones.
+export const ALIGN_POW = 12;
 
 // candidates: [{axis, sign, x, y}] with x/y the screen-pixel projection of
 // one world unit along that direction, y positive downward (pointer space).
@@ -27,7 +31,7 @@ export function pickSwipe(dx, dy, candidates) {
     if (cl === 0) continue;
     const cos = (dx * c.x + dy * c.y) / (len * cl);
     if (cos <= 0) continue;
-    const score = cos * (1 - LEN_WEIGHT + LEN_WEIGHT * (cl / maxLen));
+    const score = Math.pow(cos, ALIGN_POW) * (1 - LEN_WEIGHT + LEN_WEIGHT * (cl / maxLen));
     if (score > bestScore) {
       bestScore = score;
       best = { axis: c.axis, sign: c.sign };

@@ -33,11 +33,12 @@ Three.js is vendored in `vendor/`.
 | Z | Undo |
 | N | New game (press twice) |
 | M | Mute |
-| Touch | Swipe along a cube edge to slide that way; straight up / down slides the cube vertically (▲▼ buttons too); two-finger drag to orbit |
+| Touch | Swipe along a cube edge to slide that way; from most angles straight up / down slides the cube vertically, and the ▲▼ buttons always do; two-finger drag to orbit |
 | Tilt (opt-in) | Lean the phone to peek around the cube, capped at 12° |
 
 Moves are camera-relative: press A and tiles go screen-left no matter how the cube is turned.
-Tilt is a view garnish layered outside the orbit controls, so leaning can never change what a swipe means; the neutral point drifts to match how you hold the phone.
+Swipes are scored against the view you are actually looking at, lean included; what the tilt can never touch is the orbit controls' own state, so the camera never drifts.
+The tilt's neutral point follows how you hold the phone.
 Floating keycap gizmos around the cube re-letter themselves as you orbit, so each key always shows exactly where it will slide, and flash when pressed.
 Tiles that block your view of other tiles turn translucent automatically.
 

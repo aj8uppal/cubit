@@ -563,8 +563,9 @@ export class SceneView {
   // ---------- gyro tilt-peek ----------
 
   // Target lean in radians. Applied on top of every OrbitControls update and
-  // undone before the next one, so the controls (and the swipe mapping
-  // derived from them) never see it: tilt is a view garnish, not camera state.
+  // undone before the next one, so the controls never see it and their state
+  // cannot drift. Swipes read the leaned camera on purpose (aim along what
+  // you see); the keyboard mapping reads the untilted one.
   setTiltOffset(yaw, pitch) {
     this._tiltTarget.yaw = yaw;
     this._tiltTarget.pitch = pitch;

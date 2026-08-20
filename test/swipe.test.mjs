@@ -73,3 +73,18 @@ test('an axis pointing at the camera cannot win', () => {
   const withDead = faceOn.map((c) => (c.axis === 2 ? { ...c, x: 0, y: c.y * 0.001 } : c));
   assert.deepEqual(pickSwipe(0, -100, withDead), { axis: 1, sign: 1 });
 });
+
+// A low, oblique camera can leave one axis short on screen while another runs
+// long ten degrees away. The length weight must not make the short one
+// unreachable: a swipe aimed exactly along it selects it.
+test('exact aim beats a longer axis ten degrees away', () => {
+  const oblique = [
+    { axis: 0, sign: -1, x: -99.2, y: -12.9 },  // short: 20% of the long axis
+    { axis: 0, sign: 1, x: 99.2, y: 12.9 },
+    { axis: 2, sign: 1, x: -412, y: -152 },      // long, ~10 degrees away
+    { axis: 2, sign: -1, x: 412, y: 152 },
+    { axis: 1, sign: 1, x: 0, y: -300 },
+    { axis: 1, sign: -1, x: 0, y: 300 },
+  ];
+  assert.deepEqual(pickSwipe(-99.2, -12.9, oblique), { axis: 0, sign: -1 });
+});
