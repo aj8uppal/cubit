@@ -3,6 +3,9 @@ import { SceneView } from './render.js';
 import { Sound } from './audio.js';
 import { TiltControl } from './tilt.js';
 import { pickSwipe } from './swipe.js';
+import { mulberry32, randomSeed, isValidSeed } from './prng.js';
+import { replayRun, charForDir, isValidMoveLog, MAX_MOVES } from './replay.js';
+import { submitScore, fetchLeaderboard } from './board.js';
 
 const LS = {
   state: 'cubed2048.state',
@@ -10,6 +13,7 @@ const LS = {
   muted: 'cubed2048.muted',
   seen: 'cubed2048.helpSeen',
   tilt: 'cubed2048.tilt',
+  name: 'cubed2048.name',
 };
 
 // localStorage can throw in sandboxed iframes and private modes
@@ -27,6 +31,8 @@ const el = {
   hint: $('hint'), overlay: $('overlay'), help: $('help'), toast: $('toast'),
   overlayTitle: $('overlay-title'), overlaySub: $('overlay-sub'),
   overlayStats: $('overlay-stats'), overlayActions: $('overlay-actions'),
+  overlayExtra: $('overlay-extra'),
+  btnBoard: $('btn-board'), board: $('board'), boardList: $('board-list'),
 };
 
 let view;
@@ -39,6 +45,10 @@ try {
 const sound = new Sound();
 
 let game;
+// Ranked runs replay a seeded rng + move log server-side; run is null when the
+// game can no longer be verified (legacy save, debug edits, absurd length).
+let run = null;
+let rng = Math.random;
 let best = Math.floor(Number(store.get(LS.best) || 0));
 if (!Number.isFinite(best) || best < 0) best = 0;
 let won = false;
@@ -56,7 +66,11 @@ el.btnSound.classList.toggle('muted', sound.muted);
 // ---------- persistence ----------
 
 function save() {
-  store.set(LS.state, JSON.stringify({ state: game.serialize(), won }));
+  store.set(LS.state, JSON.stringify({
+    state: game.serialize(),
+    won,
+    run: run ? { seed: run.seed, moves: run.moves.join('') } : null,
+  }));
   store.set(LS.best, String(best));
 }
 
@@ -77,9 +91,30 @@ function load() {
     if (!Array.isArray(grid) || grid.length !== CELLS) return false;
     if (!grid.every(isTileValue) || !grid.some((v) => v > 0)) return false;
     if (!Number.isInteger(score) || score < 0) return false;
+
+    // A ranked run restores by replaying its log, which also rebuilds the rng
+    // stream and the undo stack. Any mismatch falls back to unranked play.
+    const savedRun = data.run;
+    if (savedRun && isValidSeed(savedRun.seed) && isValidMoveLog(savedRun.moves)) {
+      try {
+        const r = replayRun(savedRun.seed, savedRun.moves);
+        const sameBoard = r.game.score === score && r.game.grid.every((v, i) => v === grid[i]);
+        if (sameBoard && r.game.canMove()) {
+          game = r.game;
+          rng = r.rng;
+          won = r.won;
+          run = { seed: savedRun.seed, moves: savedRun.moves.split('') };
+          undoStack = r.undoStack;
+          return true;
+        }
+      } catch { /* corrupt log: restore unranked below */ }
+    }
+
     game = Game.fromState({ grid, score });
     if (!game.canMove()) return false;
     won = Boolean(data.won);
+    rng = Math.random;
+    run = null;
     return true;
   } catch {
     return false;
@@ -115,10 +150,12 @@ function updateUndoBtn() {
 }
 
 function overlayOpen() {
-  return !el.overlay.classList.contains('hidden') || !el.help.classList.contains('hidden');
+  return !el.overlay.classList.contains('hidden')
+    || !el.help.classList.contains('hidden')
+    || !el.board.classList.contains('hidden');
 }
 
-function showOverlay({ title, gold = false, sub = '', stats = [], actions = [] }) {
+function showOverlay({ title, gold = false, sub = '', stats = [], content = null, actions = [] }) {
   el.overlayTitle.textContent = title;
   el.overlayTitle.classList.toggle('gold', gold);
   el.overlaySub.textContent = sub;
@@ -135,6 +172,8 @@ function showOverlay({ title, gold = false, sub = '', stats = [], actions = [] }
     d.append(num, lbl);
     el.overlayStats.appendChild(d);
   }
+  el.overlayExtra.textContent = '';
+  if (content) el.overlayExtra.appendChild(content);
   el.overlayActions.innerHTML = '';
   for (const a of actions) {
     const b = document.createElement('button');
@@ -162,13 +201,122 @@ function shareScore() {
   }
 }
 
+// ---------- leaderboard ----------
+
+let boardCache = null;
+let boardSeq = 0;
+
+function boardNote(text) {
+  const li = document.createElement('li');
+  li.className = 'board-empty';
+  li.textContent = text;
+  return li;
+}
+
+async function renderBoard() {
+  const seq = ++boardSeq;
+  el.boardList.textContent = '';
+  const cached = boardCache && Date.now() - boardCache.at < 30000;
+  if (!cached) el.boardList.appendChild(boardNote('Loading…'));
+  const data = cached ? boardCache.data : await fetchLeaderboard();
+  if (seq !== boardSeq) return; // a newer render superseded this fetch
+  if (data && !cached) boardCache = { at: Date.now(), data };
+  el.boardList.textContent = '';
+  if (!data) {
+    el.boardList.appendChild(boardNote('Could not reach the leaderboard.'));
+    return;
+  }
+  if (data.top.length === 0) {
+    el.boardList.appendChild(boardNote('No scores yet. Be the first.'));
+    return;
+  }
+  data.top.forEach((r, i) => {
+    const li = document.createElement('li');
+    li.className = 'board-row';
+    if (r.moveCount && r.at) {
+      li.title = `${r.moveCount.toLocaleString()} moves · ${new Date(r.at).toLocaleDateString()}`;
+    }
+    const rank = document.createElement('span');
+    rank.className = 'rank';
+    rank.textContent = `${i + 1}`;
+    const name = document.createElement('span');
+    name.className = 'bname';
+    name.textContent = r.name;
+    const tile = document.createElement('span');
+    tile.className = 'btile';
+    tile.textContent = r.maxTile;
+    const score = document.createElement('span');
+    score.className = 'bscore';
+    score.textContent = r.score;
+    li.append(rank, name, tile, score);
+    el.boardList.appendChild(li);
+  });
+}
+
+function toggleBoard(force) {
+  const show = force !== undefined ? force : el.board.classList.contains('hidden');
+  el.board.classList.toggle('hidden', !show);
+  if (show) renderBoard();
+}
+
+// Name entry + submit button for the game-over overlay. Captures the finished
+// run up front so a post-overlay undo can't mutate what gets submitted.
+function buildSubmitBox() {
+  if (!run || run.moves.length === 0 || game.score <= 0) return null;
+  const seed = run.seed;
+  const moves = run.moves.join('');
+  const box = document.createElement('div');
+  box.className = 'submit-box';
+  const row = document.createElement('div');
+  row.className = 'submit-row';
+  const input = document.createElement('input');
+  input.className = 'name-input';
+  input.maxLength = 24;
+  input.placeholder = 'Your name';
+  input.autocomplete = 'off';
+  input.value = store.get(LS.name) || '';
+  const btn = document.createElement('button');
+  btn.className = 'btn primary';
+  btn.textContent = 'Submit score';
+  const msg = document.createElement('p');
+  msg.className = 'submit-msg';
+  const doSubmit = async () => {
+    const name = input.value.trim();
+    if (!name) { input.focus(); return; }
+    store.set(LS.name, name);
+    input.disabled = true;
+    btn.disabled = true;
+    btn.textContent = 'Submitting…';
+    const res = await submitScore(seed, name, moves);
+    if (res.ok) {
+      row.remove();
+      msg.textContent = `#${res.rank} on the global board`;
+      msg.classList.add('ok');
+      boardCache = null;
+    } else {
+      input.disabled = false;
+      btn.disabled = false;
+      btn.textContent = 'Submit score';
+      msg.textContent = res.error;
+    }
+  };
+  btn.addEventListener('click', doSubmit);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSubmit(); });
+  row.append(input, btn);
+  box.append(row, msg);
+  return box;
+}
+
 // ---------- game flow ----------
 
 function newGame() {
   clearTimeout(overlayTimer);
   clearTimeout(mergeSoundTimer);
   restartArmed = false;
-  game = Game.newGame();
+  const seed = randomSeed();
+  rng = mulberry32(seed);
+  game = Game.newGame(rng);
+  run = { seed, moves: [] };
   won = false;
   ended = false;
   undoStack = [];
@@ -214,6 +362,7 @@ function showGameOver() {
       { value: best, label: 'Best' },
       { value: game.maxTile(), label: 'Top tile' },
     ],
+    content: buildSubmitBox(),
     actions,
   });
 }
@@ -252,6 +401,12 @@ function doMove(dir) {
   if (undoStack.length > 60) undoStack.shift();
   updateUndoBtn();
 
+  if (run) {
+    const ch = charForDir(dir);
+    if (ch && run.moves.length < MAX_MOVES) run.moves.push(ch);
+    else run = null;
+  }
+
   view.animateMove(result);
   view.flashDir(dir);
   sound.move();
@@ -283,9 +438,13 @@ function undo(force = false) {
   clearTimeout(overlayTimer);
   clearTimeout(mergeSoundTimer);
   const snap = undoStack.pop();
-  game = Game.fromState(snap.state);
+  game = Game.fromState(snap.state, rng);
   won = snap.won;
   ended = false;
+  if (run) {
+    if (run.moves.length < MAX_MOVES) run.moves.push('z');
+    else run = null;
+  }
   updateUndoBtn();
   view.setState(game.grid, { animate: false });
   setScore(game.score);
@@ -357,16 +516,22 @@ if (touchDevice && TiltControl.supported()) {
 
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target instanceof HTMLElement && e.target.tagName === 'INPUT') return;
   if (e.repeat && e.code !== 'Space') return;
   // let Space activate a focused button instead of peeking
   if (e.code === 'Space' && e.target instanceof HTMLElement && e.target.tagName === 'BUTTON') return;
 
   if (e.code === 'Escape') {
     toggleHelp(false);
+    toggleBoard(false);
     return;
   }
   if (!el.help.classList.contains('hidden')) {
     if (e.key === 'h' || e.key === '?') toggleHelp(false);
+    return;
+  }
+  if (!el.board.classList.contains('hidden')) {
+    if (e.key === 'l' || e.key === 'L') toggleBoard(false);
     return;
   }
 
@@ -396,6 +561,8 @@ window.addEventListener('keydown', (e) => {
     toggleMute();
   } else if (key === 'h' || key === '?') {
     toggleHelp();
+  } else if (key === 'l') {
+    toggleBoard();
   }
 });
 
@@ -442,6 +609,9 @@ el.btnUndo.addEventListener('click', () => { sound.ensure(); undo(); });
 el.btnSound.addEventListener('click', () => { sound.ensure(); toggleMute(); });
 el.btnHelp.addEventListener('click', () => toggleHelp());
 $('btn-help-close').addEventListener('click', () => toggleHelp(false));
+el.btnBoard.addEventListener('click', () => toggleBoard());
+$('btn-board-close').addEventListener('click', () => toggleBoard(false));
+el.board.addEventListener('click', (e) => { if (e.target === el.board) toggleBoard(false); });
 el.btnUp.addEventListener('click', () => { sound.ensure(); doMove(DIRECTIONS.up); });
 el.btnDown.addEventListener('click', () => { sound.ensure(); doMove(DIRECTIONS.down); });
 el.help.addEventListener('click', (e) => { if (e.target === el.help) toggleHelp(false); });
@@ -451,6 +621,7 @@ el.help.addEventListener('click', (e) => { if (e.target === el.help) toggleHelp(
 el.best.textContent = best;
 if (load()) {
   setScore(game.score);
+  updateUndoBtn();
   view.setState(game.grid, { animate: true });
 } else {
   newGame();
@@ -470,6 +641,7 @@ if (new URLSearchParams(location.search).get('debug') === '1') {
     view,
     doMove,
     setGrid(grid, score = 0) {
+      run = null; // board edited outside the move log: no longer verifiable
       game.grid = grid.slice();
       game.score = score;
       view.setState(game.grid, { animate: false });

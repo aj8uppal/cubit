@@ -33,6 +33,7 @@ Three.js is vendored in `vendor/`.
 | Z | Undo |
 | N | New game (press twice) |
 | M | Mute |
+| L | Leaderboard |
 | Touch | Swipe along a cube edge to slide that way; from most angles straight up / down slides the cube vertically, and the ▲▼ buttons always do; two-finger drag to orbit |
 | Tilt (opt-in) | Lean the phone to peek around the cube, capped at 12° |
 
@@ -47,15 +48,39 @@ Tiles that block your view of other tiles turn translucent automatically.
 - `src/engine.js` - pure game logic, no DOM or three.js. 27-cell grid, 6-direction slide/merge, spawn, game-over detection. Runs in Node.
 - `src/render.js` - the three.js scene: tiles, animations, particles, lattice, direction gizmos, occlusion x-ray, camera, input mapping.
 - `src/audio.js` - synthesized WebAudio sound, no assets. Merge notes climb a pentatonic scale with tile value.
-- `src/main.js` - glue: input, HUD, overlays, undo stack, localStorage persistence, share.
+- `src/main.js` - glue: input, HUD, overlays, undo stack, localStorage persistence, share, leaderboard UI.
+- `src/prng.js` / `src/replay.js` - seeded PRNG and deterministic run replay, shared with the server.
+- `src/board.js` - leaderboard API client.
+- `server/` - the leaderboard server (see below).
 - `test/engine.test.mjs` - engine test suite.
 - `test/codex-adversarial.test.mjs` - adversarial probes written by a second model during review.
+
+## Leaderboard
+
+The global leaderboard never trusts a score from the client.
+Each game runs on a seeded PRNG and records its move log; at game over the client submits `{seed, name, moves}` and the server replays the log with the same engine, storing whatever score the replay produces.
+Forging a top score therefore requires a move sequence that actually earns it.
+
+- `server/index.js` - zero-dependency Node server (`node:http` + `node:sqlite`), imports the same `engine.js`/`replay.js` the client uses.
+- Undos are part of the log (`z`), replayed with the same 60-snapshot cap as the live game.
+- Mid-game saves store seed + log; a reload restores by replaying, so the run stays verifiable.
+- One row per seed, higher score wins; per-IP rate limits; CORS restricted to the game's origins.
+
+Deployed on Fly.io from the repo root:
+
+```sh
+fly deploy . --config server/fly.toml --dockerfile server/Dockerfile
+```
+
+Local dev: `PORT=8080 DB_PATH=/tmp/cubit.db node server/index.js`, then open the game with `?api=http://localhost:8080`.
 
 ## Tests
 
 ```sh
-node --test test/engine.test.mjs test/codex-adversarial.test.mjs
+npm test
 ```
+
+Covers the engine, swipe/tilt input, replay determinism, and end-to-end server tests (spawns the real server against a throwaway database, including forged-log rejection).
 
 ## Design notes
 

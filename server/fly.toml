@@ -1,0 +1,29 @@
+# Deploy from the repo root:
+#   fly deploy . --config server/fly.toml --dockerfile server/Dockerfile
+app = "cubit-leaderboard"
+primary_region = "sjc"
+
+[env]
+  DB_PATH = "/data/cubit.db"
+
+[mounts]
+  source = "cubit_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[http_service.checks]]
+  interval = "30s"
+  timeout = "4s"
+  grace_period = "5s"
+  method = "GET"
+  path = "/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

@@ -53,6 +53,9 @@
           <button id="btn-tilt" class="btn icon gone" title="Tilt to peek (gyro)" aria-label="Toggle tilt to peek" aria-pressed="false">
             <svg viewBox="0 0 24 24" class="ic"><rect x="8.5" y="4.5" width="9" height="15" rx="2" transform="rotate(10 13 12)" stroke="currentColor" stroke-width="1.7" fill="none"/><path d="M4.6 8.6a8.6 8.6 0 0 1 0 6.8" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round"/></svg>
           </button>
+          <button id="btn-board" class="btn icon" title="Leaderboard (L)" aria-label="Leaderboard">
+            <svg viewBox="0 0 24 24" class="ic"><path d="M8 4h8v4a4 4 0 0 1-8 0V4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 5H5v1.5A2.5 2.5 0 0 0 7.5 9H8M16 5h3v1.5A2.5 2.5 0 0 1 16.5 9H16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M12 12v3m-2.5 3c.5-2 1.5-3 2.5-3s2 1 2.5 3h-5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 19h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          </button>
           <button id="btn-help" class="btn icon" title="How to play (H)" aria-label="How to play">?</button>
         </div>
       </div>
@@ -73,6 +76,7 @@
         <h2 id="overlay-title"></h2>
         <p id="overlay-sub"></p>
         <div class="overlay-stats" id="overlay-stats"></div>
+        <div id="overlay-extra"></div>
         <div class="panel-actions" id="overlay-actions"></div>
       </div>
     </div>
@@ -86,12 +90,21 @@
           <div><kbd>E</kbd><kbd>Q</kbd><span>slide the whole cube up / down</span></div>
           <div class="help-note"><span>The floating keys around the cube always point where each key will slide, even as you rotate.</span></div>
           <div><kbd>Space</kbd><span>hold to spread the layers apart and peek inside</span></div>
-          <div><kbd>Z</kbd><span>undo</span> &nbsp;<kbd>N</kbd><span>new game</span> &nbsp;<kbd>M</kbd><span>mute</span></div>
+          <div><kbd>Z</kbd><span>undo</span> &nbsp;<kbd>N</kbd><span>new game</span> &nbsp;<kbd>M</kbd><span>mute</span> &nbsp;<kbd>L</kbd><span>leaderboard</span></div>
           <div><kbd>Drag</kbd><span>orbit the cube · scroll to zoom (touch: swipe to slide, two-finger drag to orbit)</span></div>
           <div class="help-note help-touch"><span>Swipes follow what you see: swipe along a cube edge to slide that way; from most angles straight up or down slides the whole cube vertically, and the ▲▼ buttons always do. The tilt button lets you lean the phone to peek around the cube.</span></div>
         </div>
         <p class="help-tip">Tip: merges only happen along the direction you slide. Corners are your friends: park your biggest tile in one and build chains toward it.</p>
         <div class="panel-actions"><button class="btn primary" id="btn-help-close">Let's go</button></div>
+      </div>
+    </div>
+
+    <div id="board" class="overlay hidden" role="dialog" aria-modal="true">
+      <div class="panel board-panel">
+        <h2>Leaderboard</h2>
+        <p class="board-lede">Top 20 worldwide. Every run is verified move by move.</p>
+        <ol id="board-list" class="board-list"></ol>
+        <div class="panel-actions"><button class="btn primary" id="btn-board-close">Close</button></div>
       </div>
     </div>
 
