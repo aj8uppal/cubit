@@ -2,6 +2,7 @@
 // human-readable error - the game itself never depends on the network.
 
 const DEFAULT_API = 'https://cubit-leaderboard.fly.dev';
+const RETRY_TIMEOUT_MS = 15000;
 
 function apiBase() {
   try {
@@ -11,16 +12,33 @@ function apiBase() {
   }
 }
 
+// The server scales to zero and a cold start takes ~6s, so a transient
+// failure gets one more attempt with a timeout that outlasts the wake.
 async function request(path, options = {}, timeoutMs = 8000) {
-  const res = await fetch(`${apiBase()}${path}`, {
-    ...options,
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(body.error || `request failed (${res.status})`);
+  let lastErr;
+  for (const budget of [timeoutMs, RETRY_TIMEOUT_MS]) {
+    try {
+      const res = await fetch(`${apiBase()}${path}`, {
+        ...options,
+        signal: AbortSignal.timeout(budget),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw Object.assign(new Error(body.error || `request failed (${res.status})`), { permanent: true });
+      }
+      return body;
+    } catch (err) {
+      if (err.permanent) throw err;
+      lastErr = err;
+    }
   }
-  return body;
+  throw lastErr;
+}
+
+// Fire-and-forget wake-up call so the server is warm by the time the player
+// opens the board or finishes a run.
+export function warmUp() {
+  fetch(`${apiBase()}/health`, { signal: AbortSignal.timeout(RETRY_TIMEOUT_MS) }).catch(() => {});
 }
 
 // -> { ok: true, score, rank } | { ok: false, error }
@@ -38,10 +56,10 @@ export async function submitScore(seed, name, moves) {
   }
 }
 
-// -> { top: [{name, score, maxTile}], count } | null on failure
+// -> { top: [{name, score, maxTile, moveCount, at}], count } | null on failure
 export async function fetchLeaderboard() {
   try {
-    return await request('/api/leaderboard', {}, 6000);
+    return await request('/api/leaderboard');
   } catch {
     return null;
   }

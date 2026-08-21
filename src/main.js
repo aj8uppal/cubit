@@ -5,7 +5,7 @@ import { TiltControl } from './tilt.js';
 import { pickSwipe } from './swipe.js';
 import { mulberry32, randomSeed, isValidSeed } from './prng.js';
 import { replayRun, charForDir, isValidMoveLog, MAX_MOVES } from './replay.js';
-import { submitScore, fetchLeaderboard } from './board.js';
+import { submitScore, fetchLeaderboard, warmUp } from './board.js';
 
 const LS = {
   state: 'cubed2048.state',
@@ -638,6 +638,7 @@ el.help.addEventListener('click', (e) => { if (e.target === el.help) toggleHelp(
 
 // ---------- boot ----------
 
+warmUp();
 el.best.textContent = best;
 if (load()) {
   setScore(game.score);
