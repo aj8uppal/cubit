@@ -22,6 +22,9 @@ html, body {
   color: var(--ink);
   background: var(--bg-deep);
   -webkit-tap-highlight-color: transparent;
+  /* no double-tap page zoom: rapid taps on the slide buttons must be moves,
+     and once zoomed there is no way back out over the game canvas */
+  touch-action: manipulation;
 }
 
 #bg {
