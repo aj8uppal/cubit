@@ -5,9 +5,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SIZE, coords } from './engine.js';
+import { pickFanAxis } from './fan.js';
 
 const BASE_SPACING = 1.16;
-const PEEK_SPACING = 1.9;
+const FAN_GAP = 2.4;    // extra world units between adjacent slabs at full fan
+const FAN_LIFT = 2.4;   // staircase strength; scaled by view/axis alignment sq
+const FAN_FIT = 0.32;   // board shrink at full fan so the spread stays framed
 const TILE_SIZE = 0.94;
 const REDUCED_MOTION = typeof window !== 'undefined'
   && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -36,6 +39,33 @@ function paletteFor(value) {
 }
 
 const Y_UP = new THREE.Vector3(0, 1, 0);
+
+// Wireframe grid lines for a box with the given step positions per axis.
+// A line is "outer" when both its cross coordinates sit on their boundary.
+function gridLines(stepsPerAxis) {
+  const inner = [];
+  const outer = [];
+  const isEdge = (arr, v) => v === arr[0] || v === arr[arr.length - 1];
+  for (let axis = 0; axis < 3; axis++) {
+    const sa = stepsPerAxis[axis];
+    const sb = stepsPerAxis[(axis + 1) % 3];
+    const sc = stepsPerAxis[(axis + 2) % 3];
+    const point = (a, u, v) => {
+      const c = [0, 0, 0];
+      c[axis] = a;
+      c[(axis + 1) % 3] = u;
+      c[(axis + 2) % 3] = v;
+      return new THREE.Vector3(c[0], c[1], c[2]);
+    };
+    for (const u of sb) {
+      for (const v of sc) {
+        const bucket = isEdge(sb, u) && isEdge(sc, v) ? outer : inner;
+        bucket.push(point(sa[0], u, v), point(sa[sa.length - 1], u, v));
+      }
+    }
+  }
+  return { inner, outer };
+}
 
 const easeOutCubic = (k) => 1 - Math.pow(1 - k, 3);
 const easeOutBack = (k) => {
@@ -173,6 +203,7 @@ export class SceneView {
 
     this._buildLights();
     this._buildLattice();
+    this._buildFanCages();
     this._buildFloorGlow();
     this._buildStars();
     this.showKeyLabels = !window.matchMedia?.('(pointer: coarse)').matches;
@@ -202,17 +233,7 @@ export class SceneView {
     const steps = [];
     for (let i = 0; i <= SIZE; i++) steps.push(-half + i * BASE_SPACING);
 
-    const inner = [];
-    const outer = [];
-    const isEdge = (a, b) => (Math.abs(Math.abs(a) - half) < 1e-6) && (Math.abs(Math.abs(b) - half) < 1e-6);
-    for (const a of steps) {
-      for (const b of steps) {
-        const bucket = isEdge(a, b) ? outer : inner;
-        bucket.push(new THREE.Vector3(-half, a, b), new THREE.Vector3(half, a, b));
-        bucket.push(new THREE.Vector3(a, -half, b), new THREE.Vector3(a, half, b));
-        bucket.push(new THREE.Vector3(a, b, -half), new THREE.Vector3(a, b, half));
-      }
-    }
+    const { inner, outer } = gridLines([steps, steps, steps]);
     this.latticeGroup = new THREE.Group();
     this._latticeInnerMat = new THREE.LineBasicMaterial({
       color: 0x7ea2ff, transparent: true, opacity: 0.13, depthWrite: false,
@@ -225,6 +246,42 @@ export class SceneView {
     this.latticeGroup.add(new THREE.LineSegments(
       new THREE.BufferGeometry().setFromPoints(outer), this._latticeOuterMat));
     this.board.add(this.latticeGroup);
+  }
+
+  // One 3x3x1 wireframe cage per slab, per fan axis. The single cube lattice
+  // hands off to these as the fan opens, so each layer reads as its own board.
+  _buildFanCages() {
+    const half = (SIZE * BASE_SPACING) / 2;
+    const steps = [];
+    for (let i = 0; i <= SIZE; i++) steps.push(-half + i * BASE_SPACING);
+    const thin = [-BASE_SPACING / 2, BASE_SPACING / 2];
+
+    this._cageInnerMat = new THREE.LineBasicMaterial({
+      color: 0x7ea2ff, transparent: true, opacity: 0, depthWrite: false,
+    });
+    this._cageOuterMat = new THREE.LineBasicMaterial({
+      color: 0x9db8ff, transparent: true, opacity: 0, depthWrite: false,
+    });
+    this._fanCages = [];
+    for (let axis = 0; axis < 3; axis++) {
+      const per = [steps, steps, steps];
+      per[axis] = thin;
+      const { inner, outer } = gridLines(per);
+      const innerGeo = new THREE.BufferGeometry().setFromPoints(inner);
+      const outerGeo = new THREE.BufferGeometry().setFromPoints(outer);
+      const group = new THREE.Group();
+      group.visible = false;
+      const slabs = [];
+      for (let k = 0; k < SIZE; k++) {
+        const slab = new THREE.Group();
+        slab.add(new THREE.LineSegments(innerGeo, this._cageInnerMat));
+        slab.add(new THREE.LineSegments(outerGeo, this._cageOuterMat));
+        group.add(slab);
+        slabs.push(slab);
+      }
+      this.board.add(group);
+      this._fanCages.push({ group, slabs });
+    }
   }
 
   _buildFloorGlow() {
@@ -300,7 +357,7 @@ export class SceneView {
       sprite.scale.setScalar(0.42);
       sprite.renderOrder = 10; // key labels are UI: never hidden behind tiles
       this.gizmoGroup.add(cone, sprite);
-      this._gizmos.set(`${d.axis}:${d.sign}`, { cone, coneMat, sprite, letter: '', dir, flash: 0 });
+      this._gizmos.set(`${d.axis}:${d.sign}`, { cone, coneMat, sprite, letter: '', dir, flash: 0, axis: d.axis });
     }
   }
 
@@ -365,7 +422,45 @@ export class SceneView {
 
   cellPos(cell, out = new THREE.Vector3()) {
     const [x, y, z] = coords(cell);
-    return out.set((x - 1) * this.spacing, (y - 1) * this.spacing, (z - 1) * this.spacing);
+    out.set((x - 1) * this.spacing, (y - 1) * this.spacing, (z - 1) * this.spacing);
+    const fan = this._fan;
+    if (fan.amount > 1e-4) {
+      out.add(this._fanOffsets[fan.axis === 0 ? x : fan.axis === 1 ? y : z]);
+    }
+    return out;
+  }
+
+  // Per-layer world offsets for the fan: spread along the sliced axis plus a
+  // staircase lift perpendicular to it, so slabs separate on screen even
+  // though the sliced axis points nearly at the camera.
+  _updateFanOffsets() {
+    const fan = this._fan;
+    for (const off of this._fanOffsets) off.set(0, 0, 0);
+    if (fan.amount < 1e-4) return;
+    const view = this._viewDir();
+    // saturating lean keeps the staircase continuous if the view sign flips
+    const lean = Math.max(-1, Math.min(1, view.getComponent(fan.axis) * 3));
+    // the closer the view sights down the fan axis, the less the axis gap
+    // shows on screen, so the perpendicular staircase carries the separation
+    const align = Math.abs(view.getComponent(fan.axis));
+    const liftAmt = FAN_LIFT * align * align;
+    // staircase along cross(view, axis): the one direction perpendicular to
+    // both the sight line (so the stagger is always fully visible on screen)
+    // and the fan axis (so it never fights the gap). Slicing walls staggers
+    // upward-ish; slicing floors staggers sideways.
+    const axisUnit = this._ve.set(0, 0, 0).setComponent(fan.axis, 1);
+    const lift = this._vd.crossVectors(view, axisUnit);
+    if (lift.lengthSq() < 1e-6) lift.copy(this._fanPrevLift);
+    lift.normalize();
+    // hemisphere-align with the previous frame so the side never flips mid-hold
+    if (lift.dot(this._fanPrevLift) < 0) lift.negate();
+    this._fanPrevLift.copy(lift);
+    for (let k = 0; k < 3; k++) {
+      const layer = k - 1;
+      const off = this._fanOffsets[k];
+      off.setComponent(fan.axis, layer * fan.amount * FAN_GAP);
+      off.addScaledVector(lift, layer * lean * fan.amount * liftAmt);
+    }
   }
 
   _createTile(cell, value) {
@@ -513,11 +608,8 @@ export class SceneView {
     if (REDUCED_MOTION) return;
     this._tween({
       dur: 220,
-      tick: (k) => {
-        const s = 1 + 0.028 * Math.sin(k * Math.PI);
-        this.board.scale.setScalar(s);
-      },
-      done: () => this.board.scale.setScalar(1),
+      tick: (k) => { this._punchScale = 1 + 0.028 * Math.sin(k * Math.PI); },
+      done: () => { this._punchScale = 1; },
     });
   }
 
@@ -546,17 +638,40 @@ export class SceneView {
     this._bursts.push({ points, vel, life: 0, maxLife: 0.55 });
   }
 
-  // ---------- peek ----------
+  // ---------- layer-fan peek ----------
 
+  // Fans the cube into three 3x3 slabs along the axis the camera looks down,
+  // so peek reads as three boards instead of a uniformly exploded cloud.
   setPeek(on) {
-    const target = on ? PEEK_SPACING : BASE_SPACING;
-    const from = this.spacing;
-    if (Math.abs(target - from) < 1e-4) return;
-    this._peekTween && (this._peekTween.dead = true);
-    this._peekTween = this._tween({
-      dur: ms(240),
-      tick: (k) => { this.spacing = from + (target - from) * easeOutCubic(k); },
-      done: () => { this.spacing = target; },
+    if (this._fanOn === on) return;
+    this._fanOn = on;
+    if (on && this._fanNextAxis === null) this._fan.axis = pickFanAxis(this._viewDir(), this._fan.axis);
+    this._fanTo(on ? 1 : 0);
+  }
+
+  get peekOn() { return this._fanOn; }
+
+  _viewDir() {
+    const eye = this._untilted ?? this.camera.position;
+    return this._vc.copy(this.controls.target).sub(eye).normalize();
+  }
+
+  _fanTo(target, dur = 260) {
+    if (this._fanTween) this._fanTween.dead = true;
+    const from = this._fan.amount;
+    this._fanTween = this._tween({
+      dur: ms(dur), sticky: true,
+      tick: (k) => { this._fan.amount = from + (target - from) * easeOutCubic(k); },
+      done: () => {
+        this._fan.amount = target;
+        this._fanTween = null;
+        // a pending re-slice: the collapse landed, expand along the new axis
+        if (target === 0 && this._fanNextAxis !== null) {
+          this._fan.axis = this._fanNextAxis;
+          this._fanNextAxis = null;
+          if (this._fanOn) this._fanTo(1, 200);
+        }
+      },
     });
   }
 
@@ -640,7 +755,7 @@ export class SceneView {
     const tw = {
       start: now + (t.delay || 0), dur: t.dur,
       tick: t.tick, done: t.done, onStart: t.onStart,
-      started: false, dead: false,
+      started: false, dead: false, sticky: t.sticky || false,
     };
     this._tweens.push(tw);
     return tw;
@@ -651,6 +766,8 @@ export class SceneView {
     this._tweens = [];
     for (const t of list) {
       if (t.dead) continue;
+      // sticky tweens (the layer fan) ride through moves instead of snapping
+      if (t.sticky) { this._tweens.push(t); continue; }
       // complete the motion, but skip one-shot effects (bursts, pulses)
       // for tweens that never got to start: the move they belong to is gone
       t.tick && t.tick(1);
@@ -673,7 +790,19 @@ export class SceneView {
     }
     this._tweens = keep;
 
-    // settle static tiles onto the (possibly peek-scaled) grid;
+    // re-slice the fan if the camera has swung to a different dominant axis
+    const fan = this._fan;
+    if (this._fanOn && this._fanNextAxis === null) {
+      const a = pickFanAxis(this._viewDir(), fan.axis);
+      if (a !== fan.axis) {
+        this._fanNextAxis = a;
+        this._fanTo(0, 160);
+      }
+    }
+
+    this._updateFanOffsets();
+
+    // settle static tiles onto the (possibly fanned) grid;
     // spin top/bottom numbers with the camera so they always read upright
     const az = this.controls.getAzimuthalAngle();
     for (const tile of this.tiles.values()) {
@@ -681,9 +810,34 @@ export class SceneView {
       tile.topPlane.rotation.z = az;
       tile.bottomPlane.rotation.z = -az;
     }
-    const latticeScale = this.spacing / BASE_SPACING;
-    this.latticeGroup.scale.setScalar(latticeScale);
-    this.gizmoGroup.scale.setScalar(latticeScale);
+
+    // auto-fit: shrink the board so the fanned spread stays in frame; portrait
+    // gets extra shrink because the vertical-fov camera gives it less width
+    const fitBoost = Math.max(1, 1.15 / this.camera.aspect);
+    const fit = 1 - Math.min(0.5, FAN_FIT * fitBoost) * fan.amount;
+    this.board.scale.setScalar(this._punchScale * fit);
+
+    // the cube lattice hands off to per-slab cages as the fan opens
+    for (let axis = 0; axis < this._fanCages.length; axis++) {
+      const cage = this._fanCages[axis];
+      cage.group.visible = axis === fan.axis && fan.amount > 0.001;
+      if (!cage.group.visible) continue;
+      for (let k = 0; k < cage.slabs.length; k++) {
+        const slab = cage.slabs[k];
+        slab.position.set(0, 0, 0);
+        slab.position.setComponent(axis, (k - 1) * this.spacing);
+        slab.position.add(this._fanOffsets[k]);
+      }
+    }
+    this._cageInnerMat.opacity = 0.13 * fan.amount;
+    this._cageOuterMat.opacity = 0.35 * fan.amount;
+
+    // keep the fan-axis arrows and keycaps clear of the spread
+    for (const g of this._gizmos.values()) {
+      const ext = g.axis === fan.axis ? fan.amount * FAN_GAP : 0;
+      g.cone.position.copy(g.dir).multiplyScalar(2.3 + ext);
+      g.sprite.position.copy(g.dir).multiplyScalar(2.78 + ext);
+    }
     this._updateGizmoLetters();
     this._updateOcclusion(dt);
 
@@ -708,17 +862,20 @@ export class SceneView {
     }
     this._bursts = keepBursts;
 
-    // lattice breathing + merge pulse decay
+    // lattice breathing + merge pulse decay, fading out as the fan opens
     this._latticePulse = Math.max(0, this._latticePulse - dt * 1.6);
     const breathe = REDUCED_MOTION ? 0 : 0.02 * Math.sin(now * 0.0011);
-    this._latticeInnerMat.opacity = 0.13 + breathe + this._latticePulse * 0.18;
-    this._latticeOuterMat.opacity = 0.35 + breathe + this._latticePulse * 0.3;
+    const solid = 1 - fan.amount;
+    this._latticeInnerMat.opacity = (0.13 + breathe + this._latticePulse * 0.18) * solid;
+    this._latticeOuterMat.opacity = (0.35 + breathe + this._latticePulse * 0.3) * solid;
     this.floorGlow.material.opacity = 0.5 + this._latticePulse * 0.35;
 
     if (!REDUCED_MOTION) this.stars.rotation.y += dt * 0.004;
 
-    // attract mode after 10s idle
-    if (!REDUCED_MOTION && now - this._lastInteract > 10000) this.controls.autoRotate = true;
+    // attract mode after 10s idle; never while the player is reading the fan
+    if (!REDUCED_MOTION && now - this._lastInteract > 10000 && fan.amount === 0) {
+      this.controls.autoRotate = true;
+    }
 
     // ease the lean here; the wrapped controls.update applies it
     const ease = Math.min(1, dt * 7);
@@ -751,8 +908,10 @@ export class SceneView {
       }
     }
     const k = Math.min(1, dt * 9);
+    // the fan already untangles sight lines; x-ray off so slabs read solid
+    const faded = 0.3 + 0.7 * this._fan.amount;
     for (const tile of list) {
-      const target = this._occluders.has(tile) ? 0.3 : 1;
+      const target = this._occluders.has(tile) ? faded : 1;
       tile.fade += (target - tile.fade) * k;
       tile.bodyMat.opacity = tile.fade;
       tile.faceMat.opacity = tile.fade;
@@ -800,4 +959,13 @@ export class SceneView {
   _tilt = { yaw: 0, pitch: 0 };
   _tiltTarget = { yaw: 0, pitch: 0 };
   _untilted = null;
+  _fan = { amount: 0, axis: 2 };
+  _fanOn = false;
+  _fanTween = null;
+  _fanNextAxis = null;
+  _fanOffsets = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  _vd = new THREE.Vector3();
+  _ve = new THREE.Vector3();
+  _fanPrevLift = new THREE.Vector3(0, 1, 0);
+  _punchScale = 1;
 }

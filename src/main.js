@@ -29,6 +29,7 @@ const el = {
   btnNew: $('btn-new'), btnUndo: $('btn-undo'), btnSound: $('btn-sound'), btnHelp: $('btn-help'),
   btnUp: $('btn-up'), btnDown: $('btn-down'), btnTilt: $('btn-tilt'),
   hint: $('hint'), overlay: $('overlay'), help: $('help'), toast: $('toast'),
+  btnPeek: $('btn-peek'),
   overlayTitle: $('overlay-title'), overlaySub: $('overlay-sub'),
   overlayStats: $('overlay-stats'), overlayActions: $('overlay-actions'),
   overlayExtra: $('overlay-extra'),
@@ -477,6 +478,25 @@ function toggleHelp(force) {
   el.help.classList.toggle('hidden', !show);
 }
 
+// ---------- layer-fan peek ----------
+
+// Space is hold-to-fan; the touch button latches. Either source opens the fan.
+let peekHold = false;
+let peekLatch = false;
+
+function applyPeek() {
+  view.setPeek(peekHold || peekLatch);
+}
+
+el.btnPeek.addEventListener('click', () => {
+  sound.ensure();
+  view.markActive();
+  peekLatch = !peekLatch;
+  el.btnPeek.classList.toggle('active', peekLatch);
+  el.btnPeek.setAttribute('aria-pressed', peekLatch ? 'true' : 'false');
+  applyPeek();
+});
+
 // ---------- gyro tilt-peek ----------
 
 const tilt = new TiltControl((yaw, pitch) => view.setTiltOffset(yaw, pitch));
@@ -552,7 +572,7 @@ window.addEventListener('keydown', (e) => {
     doMove(map[key]);
   } else if (e.code === 'Space') {
     e.preventDefault();
-    if (!e.repeat) view.setPeek(true);
+    if (!e.repeat) { peekHold = true; applyPeek(); }
   } else if (key === 'z') {
     undo();
   } else if (key === 'n') {
@@ -567,9 +587,9 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
-  if (e.code === 'Space') view.setPeek(false);
+  if (e.code === 'Space') { peekHold = false; applyPeek(); }
 });
-window.addEventListener('blur', () => view.setPeek(false));
+window.addEventListener('blur', () => { peekHold = false; applyPeek(); });
 
 // touch swipe: one finger slides tiles, two fingers orbit (handled by OrbitControls)
 let swipe = null;

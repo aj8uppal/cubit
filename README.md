@@ -28,7 +28,8 @@ Three.js is vendored in `vendor/`.
 | --- | --- |
 | W A S D | Slide in the horizontal plane, relative to your view (arrows work too) |
 | E / Q | Slide the whole cube up / down |
-| Space (hold) | Spread the layers apart to peek inside |
+| Space (hold) | Fan the cube into three layers along your line of sight |
+| Layers button (touch) | Same fan, as a toggle |
 | Mouse drag | Orbit the cube (scroll to zoom) |
 | Z | Undo |
 | N | New game (press twice) |
@@ -90,3 +91,7 @@ Game over when the cube is full and no orthogonally adjacent pair matches on any
 
 The 3×3×3 board keeps lines short (3 cells), so merges resolve fast and the game stays readable in 3D.
 State persists across reloads; best score survives new games.
+
+The layer fan (`src/fan.js` picks the axis, `render.js` owns the motion) slices the cube into three 3×3 slabs along whichever axis the camera looks down, with hysteresis so orbiting near a diagonal cannot flutter between slicings.
+Slabs spread along that axis and staircase along `cross(view, axis)`, the one direction perpendicular to both the sight line and the axis, so the separation is always fully visible on screen from any angle.
+While fanned, the occlusion x-ray stands down and each slab gets its own wireframe cage; moves and merges stay fully playable.
